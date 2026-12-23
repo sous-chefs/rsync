@@ -49,6 +49,36 @@ Adds or removes an rsync daemon module from an rsyncd configuration file.
 | `incoming_chmod`   | String  | `nil`                | Incoming chmod rules.                            |
 | `outgoing_chmod`   | String  | `nil`                | Outgoing chmod rules.                            |
 
+## Shared configuration
+
+Only active modules contribute global settings. Removing a module needs
+no `path`. Set `config_group` or a four-digit octal `config_mode` on any
+active module sharing a configuration. The defaults are `root` and `0640`.
+Modules sharing one file must agree on explicit values.
+
+`uid` and `gid` also accept integer IDs. A timeout of zero disables
+the timeout. Negative values are invalid. These string properties also
+accept nonempty arrays of single-line entries. Entries are space-separated
+in the generated file.
+
+```ruby
+rsync_serve 'published' do
+  path '/data'
+  config_group 'backup'
+  config_mode '0640'
+  uid 101
+  gid 202
+  hosts_allow %w(localhost 192.0.2.0/24)
+  hosts_deny ['*']
+  auth_users %w(alice bob:ro)
+  secrets_file '/etc/rsyncd.secrets'
+  include %w(*.csv *.tsv)
+  exclude %w(*.bak *.tmp)
+  refuse_options %w(delete remove-source-files)
+  dont_compress %w(*.zip *.gz)
+end
+```
+
 ## Examples
 
 ### Serve a directory

@@ -7,39 +7,42 @@ unified_mode true
 property :config_path, String, default: '/etc/rsyncd.conf'
 property :globals, Hash, default: {}
 property :service_name, String
-property :path, String, required: true
+property :config_group, String
+property :config_mode, String, regex: /\A0[0-7]{3}\z/
+property :path, String, required: [:create, :add]
 property :comment, String
 property :read_only, [true, false]
 property :write_only, [true, false]
 property :list, [true, false]
-property :uid, String
-property :gid, String
-property :auth_users, String
+property :uid, [String, Integer]
+property :gid, [String, Integer]
 property :secrets_file, String
-property :hosts_allow, String
-property :hosts_deny, String
 property :max_connections, Integer, default: 0
 property :munge_symlinks, [true, false], default: true
 property :use_chroot, [true, false]
 property :numeric_ids, [true, false], default: true
 property :fake_super, [true, false]
 property :exclude_from, String
-property :exclude, String
 property :include_from, String
-property :include, String
 property :strict_modes, [true, false]
 property :log_file, String
 property :log_format, String
 property :transfer_logging, [true, false]
 # by default rsync sets no client timeout (lets client choose, but this is a trivial DOS) so we make a 10 minute one
-property :timeout, Integer, default: 600
-property :dont_compress, String
+property :timeout, Integer, default: 600, callbacks: { 'must be nonnegative' => proc { |n| n >= 0 } }
 property :lock_file, String
-property :refuse_options, String
 property :prexfer_exec, String
 property :postxfer_exec, String
 property :incoming_chmod, String
 property :outgoing_chmod, String
+
+%i(auth_users hosts_allow hosts_deny include exclude dont_compress refuse_options).each do |option|
+  property option, [String, Array], callbacks: {
+    'must be a string or a nonempty list of single-line entries' => proc do |value|
+      value.is_a?(String) || (!value.empty? && value.all? { |item| item.is_a?(String) && !item.strip.empty? && !item.match?(/[\r\n]/) })
+    end,
+  }
+end
 
 default_action :create
 
@@ -71,8 +74,8 @@ action_class do
       source   'rsyncd.conf.erb'
       cookbook 'rsync'
       owner    'root'
-      group    'root'
-      mode     '0640'
+      group(config_setting(:config_group) || 'root')
+      mode(config_setting(:config_mode) || '0640')
       variables(
         globals: global_modules,
         modules: rsync_modules
@@ -132,7 +135,7 @@ action_class do
   # @return [Array<Chef::Resource>]
   def rsync_resources
     new_resource.run_context.resource_collection.select do |resource|
-      resource.resource_name == :rsync_serve
+      resource.resource_name == :rsync_serve && resource.config_path == new_resource.config_path && create_action?(resource)
     end
   end
 
@@ -168,13 +171,11 @@ action_class do
   # @return [Hash]
   def rsync_modules
     rsync_resources.each_with_object({}) do |resource, hash|
-      next unless resource.config_path == new_resource.config_path && create_action?(resource)
-
       hash[resource.name] ||= {}
       resource_attributes.each do |key|
         value = resource.send(key)
         next if value.nil?
-        hash[resource.name][attribute_to_directive(key)] = value
+        hash[resource.name][attribute_to_directive(key)] = value.is_a?(Array) ? value.join(' ') : value
       end
     end
   end
@@ -184,12 +185,17 @@ action_class do
   # @return [Hash]
   def global_modules
     rsync_resources.each_with_object({}) do |resource, hash|
-      next unless resource.config_path == new_resource.config_path
-
       resource.globals.each do |key, value|
         hash[attribute_to_directive(key)] = value unless value.nil?
       end
     end
+  end
+
+  def config_setting(key)
+    values = rsync_resources.map { |resource| resource.public_send(key) }.compact.uniq
+    raise ArgumentError, "Conflicting #{key} settings for #{new_resource.config_path}" if values.size > 1
+
+    values.first
   end
 
   def create_action?(resource)
