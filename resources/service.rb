@@ -7,6 +7,9 @@ property :config_path, String, default: '/etc/rsyncd.conf'
 property :defaults_file, String
 property :options, String, default: ''
 property :service_name, String
+property :binary_path, String, default: '/usr/bin/rsync', regex: %r{\A/[a-zA-Z0-9_./+-]+\z}
+property :restart_policy, String, equal_to: %w(no on-success on-failure on-abnormal on-abort on-watchdog always)
+property :limit_nofile, Integer, callbacks: { 'must be positive' => :positive?.to_proc }
 
 default_action :create
 
@@ -19,7 +22,7 @@ action :create do
 
       [Service]
       EnvironmentFile=#{resolved_defaults_file}
-      ExecStart=/usr/bin/rsync --daemon --no-detach --config #{new_resource.config_path} "$OPTIONS"
+      ExecStart=#{new_resource.binary_path} --daemon --no-detach --config #{new_resource.config_path} "$OPTIONS"#{"\nRestart=#{new_resource.restart_policy}" if new_resource.restart_policy}#{"\nLimitNOFILE=#{new_resource.limit_nofile}" if new_resource.limit_nofile}
 
       [Install]
       WantedBy=multi-user.target
@@ -54,6 +57,18 @@ action :delete do
 
   file resolved_defaults_file do
     action :delete
+  end
+end
+
+action :enable do
+  service resolved_service_name do
+    action :enable
+  end
+end
+
+action :disable do
+  service resolved_service_name do
+    action :disable
   end
 end
 

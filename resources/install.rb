@@ -5,6 +5,8 @@ unified_mode true
 
 property :package_name, [String, Array], default: 'rsync'
 
+property :package_version, [String, Array]
+
 default_action :install
 
 action :install do
@@ -13,6 +15,12 @@ end
 
 action :create do
   install_rsync_package
+end
+
+action :upgrade do
+  package new_resource.package_name do
+    action :upgrade
+  end
 end
 
 action :remove do
@@ -26,6 +34,7 @@ end
 action_class do
   def install_rsync_package
     package new_resource.package_name do
+      version new_resource.package_version if new_resource.package_version
       action :install
     end
   end
